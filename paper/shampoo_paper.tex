@@ -1,27 +1,24 @@
 % LaTeX Template For MATH 490 @ VCU
-\documentclass{article}
+\documentclass[11pt]{article}
 
 \usepackage{hyperref}
 \usepackage{amsmath}
 \usepackage{amsthm}
 \usepackage{amssymb}
 \usepackage[margin=1.25in]{geometry}
-
-%%%%%%%%%% EXACT 1in MARGINS + DOUBEL SPACED %%%%%%%
-% NOTE IF YOU USE 1IN MARGINS CHANGE THE FONT 	  %%
-% SIZE TO 12PT IN THE FIRST LINE OF THIS DOCUMENT %%
-%\linespread{2}									  %%
-%\setlength{\textwidth}{6.5in}     				  %%
-%\setlength{\oddsidemargin}{0in}   				  %% 
-%\setlength{\evensidemargin}{0in}  				  %%
-%\setlength{\textheight}{8.5in}    				  %%
-%\setlength{\topmargin}{0in}      				  %%
-%\setlength{\headheight}{0in}     				  %%
-%\setlength{\headsep}{0in}       				  %%
-%\setlength{\footskip}{.5in}    				            %%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\usepackage{hyperref}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{graphicx}
+\newcommand{\vc}{\operatorname{vec}}
 
 
+\hypersetup{
+    colorlinks=true,
+    linkcolor=BlueViolet,      % Internal links (sections, figures, etc.)
+    urlcolor=blue,       % External URLs
+    citecolor=green      % Bibliography citations
+}
 
 \begin{document}
 
@@ -32,32 +29,178 @@ Niccolo Balestriere\\
 Juliane Chung\\
 MATH 347\\
 \\
+\href{https://github.com/Niccolo-Bal/shampoo-analysis}{GitHub}
 }
 
-\maketitle              % typeset the title of the contribution
+\maketitle              
 
 \vspace{4em}
 
 \break
 
+
+
+%
+% Intro
+%
+
+
+
 \section{Introduction}
 
-\subsection{AdaGrad}
+This paper is written such that someone with an understanding of linear algebra and multivariable calculus should be able to read it; machine learning knowlage is not strictly needed, tough familiarity with ML architectures and optimization algorithms certainly helps. Notation of concepts not required/covered in MATH 347 is contained in \hyperref[app:notation]{Appendix B}. 
+
+\break
+
+
+
+
+%
+% Algorithm
+%
+
+
+
 
 \section{Algorithm}
 
-\section{Analysis}
+\subsection{AdaGrad}
 
-\section{Numerical Comparisons}
+A solution to part of the limitations of standard gradient descent, which Shampoo builds directly upon, is to keep a seperate running track of the magnitudes of all the previous gradients of each weight. The AdaGrad algorithm acomplishes this by storing dampener scaled by the geometric sum of previous gradients. Diagonal AdaGrad does this individually for each $w_i$, where $g_i = \frac{d\mathcal L}{dw_i}$:
 
-\section{Conclusion}
+$$
+h_i \gets h_i + g_i^2 \qquad w_i \gets w_i - \frac{\eta}{\sqrt{\epsilon+ h_i}}\cdot g_i
+$$
+\\
+Diagonal AdaGrad contains no information about shared gradient relationships, but requires only 
+$O(P^2)$ time and $O(P)$ extra space (where $P$ is parameter count). On the other end of the spectrum, 
+the same can be accomplished with parameter correlations using the outer product of the entire gradient
+vector $g_t$:
+
+$$
+H_t = \epsilon I + \sum g_sg_s^\top \qquad w_{t+1} = w_t - \eta H_t^{-1/2}g_t 
+$$
+\\
+But the full version of the algorithm needs $O(P^2)$ extra space and $O(P^3)$ time.
+
+
+\subsection{Shampoo for 2-D Matricies}
+
+In a multilayer perceptron (the simplest form of neural net), the model consists of several linear layers of the form $Wx + b$ followed by a nonlinear activation function. Due to the linear nature of MLPs and other neural nets, full-rank AdaGrad is theoretically a well-suited optimization algorithm for modern machine learning (as certain weights are highly correlated). But paramater counts scale quickly: a single linear layer $f: \mathbb R^m  \to \mathbb R^n$, has $n(m + 1)$ learnable parameters.\\
+\\
+Shampoo fixes this by instead preconditioning gradient updates using the matrix (or tensor) products for each
+layer. For a two-dimensional weight matrix $W \in \mathbb R^{m \times n}$, call the gradient $G_t = \nabla_{W} \mathcal L \in \mathbb R^{m \times n}$,
+\begin{tcolorbox}[colback=white, boxrule=1pt]
+We construct two preconditioning matricies:
+
+$$
+L_t = \epsilon I_m + \sum G_sG_s^\top \qquad R_t = \epsilon I_m + \sum G_s^\top G_s
+$$
+\\
+And then make a step with 
+
+$$
+W_{t+1} = W_t - \eta L_t^{-1/4}G_tR_t^{-1/4}
+$$
+\end{tcolorbox}
+
+\noindent This reduces the extra space needed from $O(m^2n^2)$ to $O(m^2 + n^2)$, and time from $O(m^3n^3)$ to $O(m^3 + n^3)$ compared to a ``structure oblivious" AdaGrad step (where the gradients are contained in a single vector). According to both the paper and the analysis bellow, Shampoo is able to acheive a time-per-iteration not dissimilar from regular gradient descent.\\
+\\
+It works out that $\vc(AXB) = (A \otimes B^\top)\vc(X)$ (where $\vc(\,)$ is the flattening function and $\otimes$ is the \hyperref[app:kronecker]{Kronecker product}). So this is equivalent to a linear preconditioning with $L_t^{-1/4} \otimes R_t^{-1/4}$ (both matricies PD). A large portion of the paper then shows that $L_t^{1/2} \otimes R_t^{1/2} \approx H_t$, so Shampoo approximates full-rank AdaGrad. More specifically, it proves where $r$ is the rank of $G_s$,
+
+$$
+gg^\top \preceq r(GG^\top \otimes I), \quad gg^\top \preceq r(I \otimes G^\top G) \implies 
+\epsilon I + \frac{1}{r} \sum g_sg_s^\top \preceq L_t^{1/2} \otimes R_t^{1/2}
+$$
+\\
+Closely. So the step can never overshoot the AdaGrad step relative to standard descent (see \hyperref[app:loewner]{Loewner order}).
+
+\subsection{Shampoo for N-Dimensional Tensors}
+
+Oftentimes in machine learning, and with neural networks in particular, we do not deal solely with 2 dimensional matricies but rather higher-dimensional tensors. For example, in a convolutional neural network for computer vision, a convolution layer consists of a $C_{out} \times k \times k$ trainable tensor used to convert $C_{in}$ channels of matricies into $C_{out}$ chanels.\\
+\\
+For these cases, Shampoo can be generalized to any number of dimensions by keeping a preconditioning matrix for each dimension of the tensor. Formally, it is written for $d$ dimensions where $\widetilde G = G = \nabla_W \mathcal L$ as\\
+$$
+H_t^i = H_{t-1}^i + G_t^{(i)}, \qquad \widetilde G_t = \widetilde G_t \times_i (H_t^i)^{-1/2d}, \qquad W_{t + 1} = W_t - \eta \widetilde G
+$$
+This can be thought of as the gradient tensor being scalled in each direction by the respective preconditioning matricies. A generalized identity of the above statement regarding closeness to AdaGrad holds here.
+
+\begin{figure}[htbp]
+    \centering
+   \includegraphics[width=0.4\textwidth]{../media/3d_shampoo_visualization.png}
+    \caption{A Visualization of Shampoo for a 3d Tensor From Original Paper}
+    \label{fig:my_label}
+\end{figure}
+
+\break
+
+
+
+%
+% Comparison
+%
+
+
+
+\section{A Worked Comparison}
+
+\subsection{Setup}
+
+In the following experement, Shampoo is tested against SGD (basic gradient descent), Adam (the ``default" in ML, using first and second-order moments), and full-rank AdaGrad. In the experiment, scikit-learn's make\_classification() function was used to create a fake dataset of 4,000 points each with 30 features (10 noise, 20 signal), which was then used to train a small 3-layer Pytorch MLP over several epochs. The MLP's hidden layers all used 16 neurons.\\
+\\
+Each optimizer was tested 7 times for 1,000 epochs on my personal laptop running an Intel i5 2.6GHz CPU, and the averages at each step and timestamp were taken. All the code is contained within python/optimizer\_comparison.ipynb.
+
+\subsection{Data}
+
+\vspace{1em}
+\begin{center}
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+optimizer & step time (ms) & time until 75\% (s) & iterations until 75\% & final val accuracy\\ \hline
+SGD     & 1.5 & 0.33 &  203& 81.2\%\\ \hline
+Adam     & 2.3&  0.29               &130& 82.1\%         \\ \hline
+AdaGrad     & 206.2&  23.92               &120& 83.8\%         \\ \hline
+\textbf{Shampoo}  & 3.7 &     0.27            &71& 82.6\%      \\ \hline
+\end{tabular}
+\label{tab:groceries}
+\end{center}
+
+\begin{center}
+\begin{figure}[htbp]
+    \centering
+   \includegraphics[width=1\textwidth]{../media/val_accuracy.png}
+    \caption{Validation Against Iterations \& Time for Different Optimizers}
+    \label{fig:my_label}
+\end{figure}
+\end{center}
+\break
+\subsection{Analysis}
+
+\noindent On both a per-step and wall-clock basis, Shampoo was able to outperform SGD and Adam significantly both in pace and final accuracy: it took only 70 epochs to reach 80\% validation acccuracy v.s. 203 and 130 for SGD and Adam respectively. What was more suprising was that Shampoo outpaced AdaGrad, the very thing it is trying to approximate, on a per-step basis until $>200$ iterations. 
+
 
 
 
 
 %
-% ---- Bibliography ----
+% Conclusion
 %
+
+
+
+
+
+\section{Conclusion + Remarks}
+
+
+
+
+%
+% Appendix
+%
+
+
+
 \begin{thebibliography}{5}
 %
 \bibitem {clar:eke}
@@ -73,5 +216,68 @@ boundary-value problems for Hamiltonian systems.
 \appendix
 \section{AI Use Reflection}\label{sec:app-data}
 See Appendix~\ref{sec:app-data} for details.
+
+\break
+
+\section{Notation + Background}
+\label{app:notation}
+
+\subsection{Kronecker Products}
+\label{app:kronecker}
+ 
+Let $A = (a_{ij}) \in \mathbb{R}^{m \times n}$ and $B \in \mathbb{R}^{p \times q}$.
+The Kronecker product (notated as $A \otimes B \in \mathbb{R}^{mp \times nq}$) is the
+block matrix obtained by replacing each entry $a_{ij}$ of $A$ with the block
+$a_{ij}B$:
+\[
+A \otimes B =
+\begin{bmatrix}
+a_{11}B & \cdots & a_{1n}B \\
+\vdots  & \ddots & \vdots  \\
+a_{m1}B & \cdots & a_{mn}B
+\end{bmatrix}.
+\]
+\\
+It is defined for matrices of any sizes.
+For example,
+\[
+\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}
+\otimes
+\begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}
+=
+\begin{bmatrix}
+0 & 1 & 0 & 2 \\
+1 & 0 & 2 & 0 \\
+0 & 3 & 0 & 4 \\
+3 & 0 & 4 & 0
+\end{bmatrix}.
+\]
+ 
+\subsection{Loewner Order}
+\label{app:loewner}
+Let $A, B \in \mathbb{R}^{n \times n}$ be symmetric.
+The Loewner order (notated as $A \succeq B$) holds when $A - B$ is positive
+semidefinite, or equivalently when
+\[
+x^\top A x \ge x^\top B x \quad \text{for all } x \in \mathbb{R}^n.
+\]
+More intuitively, $A$ has eigenvlues at least as large as $B$, meaning it scales vectors more in every direction.
+In particular, $A \succeq 0$ means that $A$ is positive semidefinite.\\
+\\
+It is only a partial order, so not every pair of matrices is comparable.
+For example,
+\[
+\begin{bmatrix} 2 & 1 \\ 1 & 2 \end{bmatrix}
+\succeq
+\begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}
+\quad \text{since} \quad
+\begin{bmatrix} 1 & 1 \\ 1 & 1 \end{bmatrix}
+\text{ is positive semidefinite,}
+\]
+while $\begin{bmatrix} 4 & 0 \\ 0 & 1 \end{bmatrix}$ and
+$\begin{bmatrix} 1 & 0 \\ 0 & 4 \end{bmatrix}$ are incomparable, since their
+difference is indefinite.\\
+\\
+And $A \succeq B$ and not $A \succ B$ does not imply that they share eigenvalues generally, despite the notation's intentional similarity to ineqaulities.
 
 \end{document}
