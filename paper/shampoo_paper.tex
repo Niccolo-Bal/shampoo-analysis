@@ -12,7 +12,6 @@
 \usepackage{graphicx}
 \newcommand{\vc}{\operatorname{vec}}
 
-
 \hypersetup{
     colorlinks=true,
     linkcolor=BlueViolet,      % Internal links (sections, figures, etc.)
@@ -23,6 +22,8 @@
 \begin{document}
 
 \title{ An Analysis of The Shampoo Optimizer}
+
+\setcounter{page}{0}
 
 \author{
 Niccolo Balestriere\\
@@ -48,7 +49,11 @@ MATH 347\\
 
 \section{Introduction}
 
-This paper is written such that someone with an understanding of linear algebra and multivariable calculus should be able to read it; machine learning knowlage is not strictly needed, tough familiarity with ML architectures and optimization algorithms certainly helps. Notation of concepts not required/covered in MATH 347 is contained in \hyperref[app:notation]{Appendix B}. 
+The central issue of optimization has always been how to minimize nonlinear functions, but more recently has been very heavily weighted to a particular form of the problem: training machine learning networks. Since these networks rely on nonlinear activations and at times dozens of layers, classical methods are either increadibly inefficient or functionally impossible, and preconditioning methods such as Newton and its derivatives tend to be too computationally ineficient. So functionally all methods rely on some altered form of gradient descent.\\
+\\
+Over the past decade, several first-order methods have been developed which take advantage of the approximate continuity of gradients, such as Momentum SGD, which includes an average of past gradients in each step and Adam/AdamW, which do the same second moments. But up until recently, very few methods have taken advantage of the consistent structure of these models. Shampoo was one of the first to do so: using the nature of neural networks, it indirectly constructs an inexpensive preconditioning matrix for each learning step.\\
+\\
+This paper is written such that anyone with an understanding of linear algebra and multivariable calculus should be able to read it; machine learning knowlage is not strictly needed, tough familiarity with ML architectures and optimization algorithms certainly helps. Notation of concepts not required/covered in MATH 347 is contained in \hyperref[app:notation]{Appendix B}. 
 
 \break
 
@@ -74,8 +79,7 @@ $$
 \\
 Diagonal AdaGrad contains no information about shared gradient relationships, but requires only 
 $O(P^2)$ time and $O(P)$ extra space (where $P$ is parameter count). On the other end of the spectrum, 
-the same can be accomplished with parameter correlations using the outer product of the entire gradient
-vector $g_t$:
+the same can be accomplished with knowlage of parameter correlations by preconditioning the scaled outer product of the entire gradient vector $g_t$:
 
 $$
 H_t = \epsilon I + \sum g_sg_s^\top \qquad w_{t+1} = w_t - \eta H_t^{-1/2}g_t 
@@ -86,10 +90,10 @@ But the full version of the algorithm needs $O(P^2)$ extra space and $O(P^3)$ ti
 
 \subsection{Shampoo for 2-D Matricies}
 
-In a multilayer perceptron (the simplest form of neural net), the model consists of several linear layers of the form $Wx + b$ followed by a nonlinear activation function. Due to the linear nature of MLPs and other neural nets, full-rank AdaGrad is theoretically a well-suited optimization algorithm for modern machine learning (as certain weights are highly correlated). But paramater counts scale quickly: a single linear layer $f: \mathbb R^m  \to \mathbb R^n$, has $n(m + 1)$ learnable parameters.\\
+In a multilayer perceptron (the simplest form of neural net), a model consists of several linear layers of the form $Wx + b$ followed by a nonlinear activation function. Due to the linear nature of MLPs and other neural nets, full-rank AdaGrad is theoretically a well-suited optimization algorithm for modern machine learning (as certain weights are highly correlated). But paramater counts scale quickly: a single linear layer $f: \mathbb R^m  \to \mathbb R^n$, has $n(m + 1)$ learnable parameters.\\
 \\
 Shampoo fixes this by instead preconditioning gradient updates using the matrix (or tensor) products for each
-layer. For a two-dimensional weight matrix $W \in \mathbb R^{m \times n}$, call the gradient $G_t = \nabla_{W} \mathcal L \in \mathbb R^{m \times n}$,
+layer. For a two-dimensional weight matrix $W \in \mathbb R^{m \times n}$, call the gradient $G_t = \nabla_{W_t} \mathcal L \in \mathbb R^{m \times n}$,
 \begin{tcolorbox}[colback=white, boxrule=1pt]
 We construct two preconditioning matricies:
 
@@ -106,20 +110,20 @@ $$
 
 \noindent This reduces the extra space needed from $O(m^2n^2)$ to $O(m^2 + n^2)$, and time from $O(m^3n^3)$ to $O(m^3 + n^3)$ compared to a ``structure oblivious" AdaGrad step (where the gradients are contained in a single vector). According to both the paper and the analysis bellow, Shampoo is able to acheive a time-per-iteration not dissimilar from regular gradient descent.\\
 \\
-It works out that $\vc(AXB) = (A \otimes B^\top)\vc(X)$ (where $\vc(\,)$ is the flattening function and $\otimes$ is the \hyperref[app:kronecker]{Kronecker product}). So this is equivalent to a linear preconditioning with $L_t^{-1/4} \otimes R_t^{-1/4}$ (both matricies PD). A large portion of the paper then shows that $L_t^{1/2} \otimes R_t^{1/2} \approx H_t$, so Shampoo approximates full-rank AdaGrad. More specifically, it proves where $r$ is the rank of $G_s$,
+It works out that $\vc(AXB) = (A \otimes B^\top)\vc(X)$ (where $\vc(\,)$ is the flattening function and $\otimes$ is the \hyperref[app:kronecker]{Kronecker product}). So Shampoo is equivalent to a linear preconditioning with $L_t^{-1/4} \otimes R_t^{-1/4}$ (both matricies PD). A large portion of the paper then shows that $L_t^{1/2} \otimes R_t^{1/2} \approx H_t$, so Shampoo approximates full-rank AdaGrad. More specifically, it proves where $r$ is the rank of $G_s$,
 
 $$
 gg^\top \preceq r(GG^\top \otimes I), \quad gg^\top \preceq r(I \otimes G^\top G) \implies 
 \epsilon I + \frac{1}{r} \sum g_sg_s^\top \preceq L_t^{1/2} \otimes R_t^{1/2}
 $$
 \\
-Closely. So the step can never overshoot the AdaGrad step relative to standard descent (see \hyperref[app:loewner]{Loewner order}).
+Closely. So the step can never overshoot the AdaGrad step relative to standard descent (see \hyperref[app:loewner]{Loewner order}). And when the distribution between $g_{ij}$ and $g_{kl}$, $i \neq k, j \neq l$, is assumed to be indepenant, these two values are exactly equal. It is also proved in the paper that Shampoo is guarenteed to converge linearly to a local minimum.
 
 \subsection{Shampoo for N-Dimensional Tensors}
 
 Oftentimes in machine learning, and with neural networks in particular, we do not deal solely with 2 dimensional matricies but rather higher-dimensional tensors. For example, in a convolutional neural network for computer vision, a convolution layer consists of a $C_{out} \times k \times k$ trainable tensor used to convert $C_{in}$ channels of matricies into $C_{out}$ chanels.\\
 \\
-For these cases, Shampoo can be generalized to any number of dimensions by keeping a preconditioning matrix for each dimension of the tensor. Formally, it is written for $d$ dimensions where $\widetilde G = G = \nabla_W \mathcal L$ as\\
+For these cases, Shampoo can be generalized to any number of dimensions by keeping a preconditioning matrix for each dimension of the tensor. Formally, it is written for $d$ dimensions where $\widetilde G_t = G_t = \nabla_W \mathcal L$ as\\
 $$
 H_t^i = H_{t-1}^i + G_t^{(i)}, \qquad \widetilde G_t = \widetilde G_t \times_i (H_t^i)^{-1/2d}, \qquad W_{t + 1} = W_t - \eta \widetilde G
 $$
@@ -148,11 +152,11 @@ This can be thought of as the gradient tensor being scalled in each direction by
 
 In the following experement, Shampoo is tested against SGD (basic gradient descent), Adam (the ``default" in ML, using first and second-order moments), and full-rank AdaGrad. In the experiment, scikit-learn's make\_classification() function was used to create a fake dataset of 4,000 points each with 30 features (10 noise, 20 signal), which was then used to train a small 3-layer Pytorch MLP over several epochs. The MLP's hidden layers all used 16 neurons.\\
 \\
-Each optimizer was tested 7 times for 1,000 epochs on my personal laptop running an Intel i5 2.6GHz CPU, and the averages at each step and timestamp were taken. All the code is contained within python/optimizer\_comparison.ipynb.
+Each optimizer was trained on 7 different seeds for 1,000 epochs each. Computation was done on my personal laptop running an Intel i5 2.6GHz CPU, and the averages at each step and timestamp were taken. All the code is contained within python/optimizer\_comparison.ipynb.
 
 \subsection{Data}
 
-\vspace{1em}
+\begin{table}[h!]
 \begin{center}
 \begin{tabular}{|c|c|c|c|c|}
 \hline
@@ -164,6 +168,8 @@ AdaGrad     & 206.2&  23.92               &120& 83.8\%         \\ \hline
 \end{tabular}
 \label{tab:groceries}
 \end{center}
+\caption{Optimizer Comparison by Various Metrics}
+\end{table}
 
 \begin{center}
 \begin{figure}[htbp]
@@ -176,9 +182,15 @@ AdaGrad     & 206.2&  23.92               &120& 83.8\%         \\ \hline
 \break
 \subsection{Analysis}
 
-\noindent On both a per-step and wall-clock basis, Shampoo was able to outperform SGD and Adam significantly both in pace and final accuracy: it took only 70 epochs to reach 80\% validation acccuracy v.s. 203 and 130 for SGD and Adam respectively. What was more suprising was that Shampoo outpaced AdaGrad, the very thing it is trying to approximate, on a per-step basis until $>200$ iterations. 
+\noindent On both a per-step and wall-clock basis, Shampoo was able to outperform SGD and Adam significantly both in pace and final accuracy: it took only 70 epochs to reach 80\% validation acccuracy v.s. 203 and 130 for SGD and Adam respectively. What was more suprising was that Shampoo outpaced AdaGrad, the very thing it is trying to approximat, for much of the training. A likely explanation for this is that Shampoo approximates the relationship between weights sharing a row or column, and the running correlation between weight $(1, 3)$ and $(2, 5)$ is largely noise, whereas weights for the same neuron (same row) or acting on the same input value (same column) carry much more signal. \\
+\\
+The most obvious difference between optimizers here is the total time for full-rank AdaGrad when compared to Shampoo and the other optimizers. AdaGrad performs preconditioning using a $800 \times 800$ matrix, versus three $16 \times 16$ matricies for Shampoo. Thus, shampoo is about 100 times faster than its parent algorithm, and in practice the gain can be many times that number.\\
+\\
+Despite the clear lead at earlier iterations, Shampoo beat Adam in final validation accuracy by only about 0.5\%, and underperfomed full-rank AdaGrad by 1.2\%.\\
+\\
+These test results are especially significant since this experiment was perfomed running the most basic form of the algorithm. Even in the original paper, momentum was added and several other techniques were used to reduce the per-step runtime. This means that in practice Shampoo and its derived algorithms can vastly outperform similar algorithms. (I can say that from personal experience SOAP, one such algorithm, can feel like magic compared to SGD).
 
-
+\break
 
 
 
@@ -192,22 +204,22 @@ AdaGrad     & 206.2&  23.92               &120& 83.8\%         \\ \hline
 
 \section{Conclusion + Remarks}
 
+\subsection{In Practice}
 
+Shampoo was a considerably infulential method when it was first published in 2018, and for good reason. It is able to capture much of the benefit of dense preconditioning methods while maintaining near-SGD runtime. That said, there is a reason why it is hardly used in practice.\\
+\\
+The most obvious drawback of Shampoo is gradient decay: since the matrix is never regularized, $L_t$ and $R_t$ only ever grow, thus $L_t^{-1/4}$ and $R_t^{-1/4}$ only ever get smaller over time. The result is that in practice either running averages are used in ``distributed Shampoo," or only the most recent gradeints are used to build the matricies, such as in Muon which does so directly, and SOAP which approximates using eigenvalues (both also add momentum). The last two have become a staple in modern machine learning, particularly for language models. \\
+\\
 
 
 %
 % Appendix
 %
 
+\break
 
-
-\begin{thebibliography}{5}
+\begin{thebibliography}{0}
 %
-\bibitem {clar:eke}
-Clarke, F., Ekeland, I.:
-Nonlinear oscillations and
-boundary-value problems for Hamiltonian systems.
-{\it Arch. Rat. Mech. Anal.} 78, 315--333 (1982)
 
 \end{thebibliography}
 

@@ -2,3 +2,4 @@ paper/*.log
 paper/*.out
 paper/*.gz
 paper/*.aux
+paper/*.synctex.gz
